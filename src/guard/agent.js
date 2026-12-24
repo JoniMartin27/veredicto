@@ -53,24 +53,33 @@ function editedFiles(input) {
   return f ? [path.resolve(input.cwd || '.', native(f))] : [];
 }
 
+/** The ways a command writes the user's folder. */
+const atHome = (p) => p.replace(/^(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE)(?=[\\/]|$)/i, () => os.homedir());
+
 /** Folders a shell command works in: its directory, plus any `cd X` or `git -C X`. */
 function commandDirs(input) {
   const cwd = input.cwd || '.';
   const dirs = [cwd];
   for (const m of String(input.tool_input?.command || '').matchAll(/(?:^|[\s;&|(])(?:cd|Set-Location|pushd|git\s+-C)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/gi)) {
-    dirs.push(path.resolve(cwd, native(m[1] || m[2] || m[3])));
+    dirs.push(path.resolve(cwd, native(atHome(m[1] || m[2] || m[3]))));
   }
   return dirs;
 }
 
 const commandRoots = (input) => [...new Set(commandDirs(input).map((d) => (fs.existsSync(d) ? G.findRoot(d) : null)).filter(Boolean))];
 
-/** Paths a shell command says it changes. They may be folders or patterns. */
+/**
+ * Paths a shell command says it changes. They may be folders or patterns. What
+ * depends on a variable is left out: a wrong guess blames the wrong repository.
+ */
 function shellTargets(input) {
-  const home = (p) => p.replace(/^(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE)(?=[\\/]|$)/i, () => os.homedir());
-  const dirs = commandDirs(input);
-  const isDir = (w) => dirs.some((d) => fs.statSync(path.resolve(d, native(home(w))), { throwIfNoEntry: false })?.isDirectory());
-  const words = changes(input.tool_input?.command || '', isDir).map((w) => native(home(w)));
+  const command = input.tool_input?.command || '';
+  let dirs = commandDirs(input);
+  // `cd x && rm a` removes nothing from where it started.
+  if (dirs.length > 1 && /^\s*(?:cd|Set-Location|pushd)\s/i.test(command)) dirs = dirs.slice(1);
+  const lost = dirs.some((d) => /[$`]/.test(d));
+  const isDir = (w) => dirs.some((d) => fs.statSync(path.resolve(d, native(atHome(w))), { throwIfNoEntry: false })?.isDirectory());
+  const words = changes(command, isDir).map((w) => native(atHome(w))).filter((w) => !/[$`]/.test(w) && (!lost || path.isAbsolute(w)));
   return [...new Set(dirs.flatMap((d) => words.map((w) => norm(path.resolve(d, w)))))];
 }
 
