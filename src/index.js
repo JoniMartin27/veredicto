@@ -9,10 +9,10 @@
  * Zero dependencies: only Node built-ins + git already on the runner.
  */
 
-const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const { analyze } = require('./registry');
-const { parseDiff } = require('./diff');
+const { split } = require('./core/exemptions');
+const { git, line, diff: gitDiff, mergeBase, assertLines } = require('./core/git');
 const { checkEntitlement, entitlementMessage, STORE_URL } = require('./entitlement');
 
 function input(name, def) {
@@ -20,123 +20,68 @@ function input(name, def) {
   return v === undefined || v === '' ? def : v;
 }
 
-function git(args) {
+/** The pull request's two ends, or null outside a pull-request event. */
+function pullRequest() {
   try {
-    return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  } catch (e) {
-    return (e.stdout && e.stdout.toString()) || '';
+    const ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+    const base = ev.pull_request.base.sha;
+    const head = ev.pull_request.head.sha;
+    return base && head ? { base, head } : null;
+  } catch {
+    return null;
   }
 }
 
-function getDiff() {
+/** @returns {{diff: string, messages: string}} */
+function getChange() {
   // Optional GitLab CI source (best-effort; never fatal).
   if (process.env.GITLAB_CI) {
     try {
-      const gl = require('./ci/gitlab');
-      const d = gl && typeof gl.getDiff === 'function' ? gl.getDiff() : '';
-      if (d && d.trim()) return d;
+      const gitlab = require('./ci/gitlab');
+      const d = gitlab.getDiff();
+      const base = gitlab.resolveBaseRef(process.env);
+      if (d && d.trim()) return { diff: d, messages: line(['log', '--format=%B', `${base || 'HEAD~1'}..HEAD`]) };
     } catch {
-      /* no gitlab adapter or it failed — fall through to git */
+      /* no usable merge-request context — fall through to git */
     }
   }
 
-  const eventPath = process.env.GITHUB_EVENT_PATH;
-  let base, head;
-  if (eventPath && fs.existsSync(eventPath)) {
-    try {
-      const ev = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
-      if (ev.pull_request) {
-        base = ev.pull_request.base && ev.pull_request.base.sha;
-        head = ev.pull_request.head && ev.pull_request.head.sha;
-      }
-    } catch {
-      /* ignore */
+  const pr = pullRequest();
+  if (pr) {
+    // Fetch only what is missing: `--depth=1` on a full clone would make it shallow.
+    const missing = [pr.base, pr.head].filter((sha) => !git(['cat-file', '-e', sha + '^{commit}']).ok);
+    if (missing.length) git(['fetch', '--no-tags', '--depth=1', 'origin', ...missing], { timeout: 120000 });
+
+    // Compare against the point where the branch was born, not against the tip of
+    // the base branch: with `base..head`, every test merged to main since then
+    // reads as "deleted" by a pull request that never touched it.
+    const from = mergeBase(pr.base, pr.head);
+    if (!from) {
+      console.log('::warning::Veredicto: the common ancestor is not in this checkout, so changes merged to the base branch may show up as part of this one. Set fetch-depth: 0 in actions/checkout.');
     }
+    const range = [from || pr.base, pr.head];
+    const d = gitDiff(range);
+    if (d.trim()) return { diff: d, messages: from ? line(['log', '--format=%B', range.join('..')]) : '' };
   }
-  if (base && head) {
-    // Ensure both commits are present (checkout may be shallow).
-    git(['fetch', '--no-tags', '--depth=1', 'origin', base, head]);
-    const d = git(['diff', '--unified=0', `${base}..${head}`]);
-    if (d.trim()) return d;
+  // Fallback: last commit. A push checked out with the default depth has only one.
+  if (!git(['rev-parse', '--verify', '-q', 'HEAD~1']).ok) {
+    console.log('::warning::Veredicto: there is no previous commit in this checkout, so there is nothing to compare. Set fetch-depth: 0 in actions/checkout, or run it on pull requests.');
+    return { diff: '', messages: '' };
   }
-  // Fallback: last commit.
-  return git(['diff', '--unified=0', 'HEAD~1..HEAD']);
+  return { diff: gitDiff(['HEAD~1', 'HEAD']), messages: line(['log', '-1', '--format=%B']) };
 }
 
-/**
- * Drop findings suppressed by an inline comment on the line directly above.
- * Recognized (in any added line whose content includes the directive):
- *   veredicto-disable-next-line <rule>   → suppress <rule> on the next line
- *   veredicto-disable <rule>             → suppress <rule> on the next line
- *   ... with no <rule>                   → suppress ALL rules on the next line
- * Suppression keys off (file, line, rule) using the diff's added lines.
- *
- * File-level findings (`deleted-tests`, `gutted-tests` and any other rule that
- * reports the file as a whole) are anchored to line 1, so there is no "line
- * above" to annotate. For those, a directive placed ANYWHERE in the same file
- * suppresses them — otherwise a hard, merge-blocking rule would have no escape
- * hatch at all.
- */
-function applySuppressions(findings, diff) {
-  const files = parseDiff(diff);
-  // Map: file -> (suppressedLine -> Set<rule> | '*')
-  const suppress = new Map();
-  // Map: file -> Set<rule> | '*'   (applies to file-level findings, line 1)
-  const fileWide = new Map();
-  const DIRECTIVE = /veredicto-disable(?:-next-line)?(?:\s+([a-z0-9-]+))?/i;
-  for (const f of files) {
-    for (const a of f.added) {
-      const m = DIRECTIVE.exec(a.content);
-      if (!m) continue;
-      const target = a.line + 1; // applies to the next line in the new file
-      let perFile = suppress.get(f.file);
-      if (!perFile) {
-        perFile = new Map();
-        suppress.set(f.file, perFile);
-      }
-      const existing = perFile.get(target);
-      if (m[1]) {
-        if (existing !== '*') {
-          const set = existing instanceof Set ? existing : new Set();
-          set.add(m[1].toLowerCase());
-          perFile.set(target, set);
-        }
-        const wide = fileWide.get(f.file);
-        if (wide !== '*') {
-          const set = wide instanceof Set ? wide : new Set();
-          set.add(m[1].toLowerCase());
-          fileWide.set(f.file, set);
-        }
-      } else {
-        perFile.set(target, '*'); // bare directive suppresses everything
-        fileWide.set(f.file, '*');
-      }
-    }
-  }
-  if (!suppress.size) return findings;
-  return findings.filter((f) => {
-    const rule = String(f.rule).toLowerCase();
-    if (f.line === 1) {
-      const wide = fileWide.get(f.file);
-      if (wide === '*') return false;
-      if (wide instanceof Set && wide.has(rule)) return false;
-    }
-    const perFile = suppress.get(f.file);
-    if (!perFile) return true;
-    const rules = perFile.get(f.line);
-    if (!rules) return true;
-    if (rules === '*') return false;
-    return !rules.has(rule);
-  });
-}
+/** Findings that stand once inline directives are applied. */
+const applySuppressions = (findings, diff) => split(findings, diff).kept;
+
+const oneLine = (s) => String(s).replace(/\r?\n/g, ' ');
 
 function annotate(f) {
   const kind = f.severity === 'error' ? 'error' : 'warning';
-  const safe = (s) => String(s).replace(/\r?\n/g, ' ');
-  console.log(`::${kind} file=${f.file},line=${f.line},title=Veredicto: ${f.rule}::${safe(f.message)}`);
+  console.log(`::${kind} file=${f.file},line=${f.line},title=Veredicto: ${f.rule}::${oneLine(f.message)}`);
 }
 
-function summary(findings) {
+function summary(findings, exempted = []) {
   const path = process.env.GITHUB_STEP_SUMMARY;
   if (!path) return;
   const lines = ['# ⚖️ Veredicto', ''];
@@ -148,6 +93,10 @@ function summary(findings) {
       lines.push(`| \`${f.rule}\` | \`${f.file}\` | ${f.line} | ${f.message.replace(/\|/g, '\\|')} |`);
     }
     lines.push('', '_Deterministic, offline test-integrity checks. Nothing about this diff left the runner. → https://fervon.dev/veredicto/_');
+  }
+  if (exempted.length) {
+    lines.push('', `**${exempted.length} exempted:**`, '');
+    for (const e of exempted) lines.push(`- \`${e.rule}\` in \`${e.file}\` — ${oneLine(e.reason || '_no reason given_')}`);
   }
   try {
     fs.appendFileSync(path, lines.join('\n') + '\n');
@@ -175,16 +124,19 @@ async function main() {
   }
 
   const mode = (input('mode', 'warn') || 'warn').toLowerCase();
-  const diff = getDiff();
+  const { diff, messages } = getChange();
   if (!diff.trim()) {
     console.log('Veredicto: empty diff, nothing to analyze.');
     return;
   }
-  let findings = analyze(diff);
-  findings = applySuppressions(findings, diff);
+  const { kept: findings, exempted } = split(analyze(diff, undefined, { assertLines: () => assertLines() }), diff, messages);
 
   for (const f of findings) annotate(f);
-  summary(findings);
+  // An exemption is a claim by whoever wrote the change. It is accepted, and shown.
+  for (const e of exempted) {
+    console.log(`::notice file=${e.file},line=${e.line},title=Veredicto: ${e.rule} exempted::${oneLine(e.reason || 'no reason given')}`);
+  }
+  summary(findings, exempted);
 
   // Best-effort PR comment (only if the optional reporter is present).
   //
@@ -195,7 +147,7 @@ async function main() {
   // know WHY the check went red.
   try {
     const reporter = require('./report/pr-comment');
-    if (reporter && typeof reporter.post === 'function') await reporter.post(findings);
+    if (reporter && typeof reporter.post === 'function') await reporter.post(findings, exempted);
   } catch {
     /* no reporter module, or it failed — never fatal */
   }
@@ -230,4 +182,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { applySuppressions, main };
+module.exports = { applySuppressions, getChange, main };

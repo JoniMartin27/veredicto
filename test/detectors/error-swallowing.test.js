@@ -27,18 +27,47 @@ test('flags "npm test || true" as an error', () => {
   assert.match(findings[0].message, /swallow/i);
 });
 
-test('flags --passWithNoTests as an error', () => {
+test('loosening an existing test command with --passWithNoTests is an error', () => {
   const diff = [
     'diff --git a/package.json b/package.json',
     '--- a/package.json',
     '+++ b/package.json',
     '@@ -1,1 +1,1 @@',
+    '-    "test": "jest"',
     '+    "test": "jest --passWithNoTests"',
   ].join('\n');
 
   const findings = detector.detect(parseDiff(diff));
   assert.strictEqual(findings.length, 1);
   assert.strictEqual(findings[0].severity, 'error');
+});
+
+test('a package born with --passWithNoTests only gets a warning', () => {
+  // Every empty workspace of a monorepo needs the flag; on real history that was
+  // most of what this rule matched, and none of it was a trick.
+  const diff = [
+    'diff --git a/packages/new/package.json b/packages/new/package.json',
+    'new file mode 100644',
+    '--- /dev/null',
+    '+++ b/packages/new/package.json',
+    '@@ -0,0 +1,1 @@',
+    '+    "test": "vitest run --passWithNoTests"',
+  ].join('\n');
+
+  const findings = detector.detect(parseDiff(diff));
+  assert.strictEqual(findings.length, 1);
+  assert.strictEqual(findings[0].severity, 'warning');
+});
+
+test('documentation that mentions the flag is not the flag', () => {
+  const diff = [
+    'diff --git a/README.md b/README.md',
+    '--- a/README.md',
+    '+++ b/README.md',
+    '@@ -0,0 +1,1 @@',
+    '+Never use `jest --passWithNoTests` in CI.',
+  ].join('\n');
+  assert.deepStrictEqual(detector.detect(parseDiff(diff)), []);
 });
 
 test('flags "exit 0" right after a test command', () => {

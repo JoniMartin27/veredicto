@@ -36,8 +36,10 @@ module.exports = {
 ```js
 files: Array<{
   file: string,                                    // path in the new tree
+  oldFile: string | null,                          // path in the old tree
+  status: 'added' | 'deleted' | 'renamed' | 'modified',
   added: Array<{ line: number, content: string }>, // added (+) lines; line = new-file line no.
-  removed: Array<{ content: string }>,             // removed (-) lines
+  removed: Array<{ line: number, content: string }>, // removed (-) lines; line = old-file line no.
 }>
 ```
 
@@ -72,8 +74,12 @@ Push zero or more findings:
 A false positive (flagging legitimate code) is **worse** than a miss. Your rule must not
 fire on ordinary, honest changes. Practical tactics used by the existing detectors:
 
-- **Scope by file type.** Most rules only inspect test files, config files, snapshot
-  files, or CI workflows — and ignore everything else.
+- **Scope by file type**, with the helpers in [`src/core/files.js`](src/core/files.js)
+  (`isTestFile`, `isProduction`…). Do not write another test-file regex.
+- **Ignore text.** `matchesCode` and `mask` tell code from strings and comments. The tests of
+  a linter are full of the patterns you are looking for.
+- **Replay real history** before opening the PR: `node scripts/corpus-git.mjs <repo>…` shows
+  how often your rule fires, with examples to read.
 - **Require two independent signals.** e.g. `circular-mocks` only fires when *both* a
   self-mock *and* an assertion-on-mock appear in the same file.
 - **Pair removals with additions.** e.g. `relaxed-thresholds` compares the old and new

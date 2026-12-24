@@ -105,7 +105,7 @@ tab of the PR and in the run's annotations panel — not in the comment.
 
 `block` only fails on **hard** (`error`) signals. If everything found was a warning —
 `skipped-tests`, `mass-snapshots`, `weakened-assertions`, `circular-mocks`,
-`gutted-tests`, `commented-asserts` — the check passes by design. The log tells you the
+`gutted-tests`, `commented-asserts`, `rewritten-expectations`… — the check passes by design. The log tells you the
 split:
 
 ```
@@ -156,8 +156,8 @@ Three usual causes:
 
 ## It flags a file that is not a test
 
-Most rules only look at paths that match `*.test.*`, `*.spec.*`, `__tests__/`,
-`test_*.py`, `*_test.py`; `relaxed-thresholds` only looks at known config files, and
+Most rules only look at paths that match `*.test.*`, `*.spec.*`, `__tests__/`, `test/`,
+`tests/`, `test_*.py`, `*_test.py`, `*_test.go`; `relaxed-thresholds` only looks at known config files, and
 `ci-weakening` only at CI configs. If your project uses a different convention, the rules
 will not fire on it — and if it fires on something genuinely unrelated, that is a bug worth
 reporting with the diff that caused it.
@@ -177,16 +177,31 @@ prints the same notice for the same reason.
 
 ## I want to see what it would say before opening a PR
 
-Run it against a local diff. No install, no dependencies:
+From inside the repository, with the licence key in `VEREDICTO_LICENSE`:
 
 ```bash
-git clone --depth 1 https://github.com/JoniMartin27/veredicto.git /tmp/veredicto
-git diff origin/main...HEAD > /tmp/pr.diff
-node /tmp/veredicto/scripts/report.mjs /tmp/pr.diff
+node /path/to/veredicto/bin/veredicto.js check origin/main..HEAD
 ```
 
-`scripts/report.mjs` also accepts a folder of `*.diff` / `*.patch` files, or stdin, and
-prints a markdown report with a per-rule breakdown.
+## A commit is stopped on my machine
+
+The message names the rule, the file and the line to add to the commit message if the change
+is deliberate. See [LOCAL-GUARD.md](LOCAL-GUARD.md#deliberate-changes).
+
+## Commits are not being checked on my machine
+
+Run `node bin/veredicto.js doctor`. The usual causes: git older than 2.54, which ignores
+hooks declared in configuration without a word, or `git config veredicto.mode` set to `off`
+in that repository. `node bin/veredicto.js repos <folder>` shows it for all of them.
+
+## Codex ignores the hooks
+
+Codex runs a new or changed hook only after you approve it: open Codex and type `/hooks`.
+
+## "internal error, nothing was checked"
+
+Veredicto failed and let the commit through. That change was **not** checked. The message
+carries the cause; please report it.
 
 ## Still stuck
 
