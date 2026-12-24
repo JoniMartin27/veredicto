@@ -98,6 +98,17 @@ function writeSummary(lines) {
   }
 }
 
+/** For the steps that come later in the job. */
+function setOutputs(values) {
+  const path = process.env.GITHUB_OUTPUT;
+  if (!path) return;
+  try {
+    fs.appendFileSync(path, Object.entries(values).map(([k, v]) => `${k}=${v}\n`).join(''));
+  } catch {
+    /* ignore */
+  }
+}
+
 function summary(findings, exempted = []) {
   const lines = ['# ⚖️ Veredicto', ''];
   if (!findings.length) {
@@ -117,7 +128,7 @@ function summary(findings, exempted = []) {
 }
 
 async function main() {
-  const mode = (input('mode', 'warn') || 'warn').toLowerCase();
+  const mode = input('mode', 'warn').trim().toLowerCase();
 
   // The licence gate runs FIRST — before reading the diff, before analysing, and
   // before any output that could be mistaken for a clean result. An unlicensed
@@ -131,6 +142,8 @@ async function main() {
     const who = keyWithheld(process.env, event());
     if (who) {
       const msg = withheldMessage(who);
+      // Not left unset: in a workflow expression, an unset output equals '0'.
+      setOutputs({ findings: 'unknown', errors: 'unknown', checked: false });
       writeSummary(['# ⚖️ Veredicto', '', `⚠️ **Not checked:** ${msg}`]);
       if (mode !== 'block') {
         console.log(`::warning title=Veredicto did not run::Veredicto: ${msg}`);
@@ -182,15 +195,7 @@ async function main() {
   const errors = findings.filter((f) => f.severity === 'error').length;
   console.log(`Veredicto: ${findings.length} signal(s) (${errors} hard, ${findings.length - errors} soft).`);
 
-  // Expose outputs.
-  const out = process.env.GITHUB_OUTPUT;
-  if (out) {
-    try {
-      fs.appendFileSync(out, `findings=${findings.length}\nerrors=${errors}\n`);
-    } catch {
-      /* ignore */
-    }
-  }
+  setOutputs({ findings: findings.length, errors, checked: true });
 
   if (mode === 'block' && errors > 0) {
     console.log(`::error::Veredicto blocked the PR: ${errors} hard test-gaming signal(s). Set mode: warn to make this non-blocking.`);

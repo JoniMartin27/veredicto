@@ -160,7 +160,7 @@ function checkEntitlement(opts = {}) {
  * @returns {'fork' | 'dependabot' | null}
  */
 function keyWithheld(env, event) {
-  if ((env.VEREDICTO_LICENSE || env.INPUT_LICENSE || '').trim()) return null;
+  if ([env.VEREDICTO_LICENSE, env.INPUT_LICENSE].some((k) => k && k.trim())) return null;
   if (env.GITHUB_EVENT_NAME !== 'pull_request') return null;
   const { base, head } = (event && event.pull_request) || {};
   const ours = base && base.repo && base.repo.full_name;
@@ -177,7 +177,7 @@ function keyWithheld(env, event) {
 /** What to say about a pull request that could not be checked. One line. */
 function withheldMessage(who) {
   return who === 'fork'
-    ? 'this pull request was NOT checked. It comes from a fork, and GitHub does not give secrets to those, so there is no licence key. To have it checked, open the same change from a branch of this repository.'
+    ? 'this pull request was NOT checked. It comes from a fork, and by default GitHub does not give secrets to those, so there is no licence key. To have it checked, open the same change from a branch of this repository.'
     : 'this pull request was NOT checked. GitHub gives Dependabot its own secrets, not the ones of Actions, so there is no licence key. Add VEREDICTO_LICENSE in Settings > Secrets and variables > Dependabot.';
 }
 

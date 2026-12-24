@@ -122,26 +122,28 @@ for (const [who, head, env, why] of WITHHELD) {
       assert.doesNotMatch(r.out, /::error|signal\(s\)|nothing to analyze/);
       assert.match(r.summary, /Not checked/);
       assert.doesNotMatch(r.summary, /No test-gaming signals/);
-      assert.strictEqual(r.output, '', 'no findings=0 for something that was not checked');
+      assert.strictEqual(r.output, 'findings=unknown\nerrors=unknown\nchecked=false\n', 'no findings=0 for something that was not checked');
     }
   });
 
   test(`block: a pull request from ${who} fails, and says that it was not checked`, () => {
-    const r = pr(head, { ...env, INPUT_MODE: 'Block' });
+    const r = pr(head, { ...env, INPUT_MODE: ' Block ' });
     assert.strictEqual(r.status, 1, r.out);
     assert.match(r.out, /^::error title=[^:]*::.*NOT checked/m);
     assert.match(r.out, why);
     assert.match(r.summary, /Not checked/);
-    assert.strictEqual(r.output, '');
+    assert.strictEqual(r.output, 'findings=unknown\nerrors=unknown\nchecked=false\n');
   });
 }
 
 // `status` is always 1: none of these is GitHub withholding the key.
 const FORGED = `VEREDICTO.${Buffer.from('{"plan":"repo","repo":"acme/web"}').toString('base64url')}.bm8`;
+// Genuine payloads need the private key; the verifier's own reasons are in entitlement.test.js.
 const STILL_FAIL = [
   ['a branch of the same repository', { repo: OURS }, {}],
   ['a fork that did get a key, and it is no good', { repo: FORK }, { VEREDICTO_LICENSE: FORGED }],
   ['a fork with a bad key in the input', { repo: FORK }, { INPUT_LICENSE: FORGED }],
+  ['a fork with a blank variable and a bad key in the input', { repo: FORK }, { VEREDICTO_LICENSE: ' ', INPUT_LICENSE: FORGED }],
   ['Dependabot with a bad key', { repo: OURS }, { GITHUB_ACTOR: 'dependabot[bot]', VEREDICTO_LICENSE: FORGED }],
   ['a fork under pull_request_target, which does get secrets', { repo: FORK }, { GITHUB_EVENT_NAME: 'pull_request_target' }],
   ['Dependabot on a push', { repo: OURS }, { GITHUB_EVENT_NAME: 'push', GITHUB_ACTOR: 'dependabot[bot]' }],
@@ -156,5 +158,6 @@ for (const [who, head, env] of STILL_FAIL) {
     assert.strictEqual(r.status, 1, r.out);
     assert.match(r.out, /^::error::Veredicto: /m);
     assert.doesNotMatch(r.out, /NOT checked/);
+    assert.strictEqual(r.output, '');
   });
 }

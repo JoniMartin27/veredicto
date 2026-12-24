@@ -20,12 +20,14 @@ const TESTS = "it('adds', () => { expect(sum(1, 2)).toBe(3); });\nit('adds zero'
 function run(dir, pr) {
   const e = { ...env, INPUT_MODE: 'block' };
   for (const k of Object.keys(e)) if (/^(?:GITHUB_|GITLAB_|CI_|CI$)/.test(k)) delete e[k];
+  e.GITHUB_OUTPUT = path.join(dir, '.git', 'output');
   if (pr) {
     e.GITHUB_EVENT_PATH = path.join(dir, '.git', 'event.json');
     fs.writeFileSync(e.GITHUB_EVENT_PATH, JSON.stringify({ pull_request: { base: { sha: pr[0] }, head: { sha: pr[1] } } }));
   }
   const p = spawnSync(process.execPath, [ENTRY], { cwd: dir, env: e, encoding: 'utf8' });
-  return { status: p.status, out: p.stdout + p.stderr };
+  const output = fs.existsSync(e.GITHUB_OUTPUT) ? fs.readFileSync(e.GITHUB_OUTPUT, 'utf8') : '';
+  return { status: p.status, out: p.stdout + p.stderr, output };
 }
 
 /** main gains a test after the branch is born; the branch changes `files`. */
@@ -61,10 +63,13 @@ test('a pull request that deletes a test fails, and one that only is behind main
   const x = run(bad.r.dir, [bad.base, bad.head]);
   assert.strictEqual(x.status, 1, x.out);
   assert.match(x.out, /deleted-tests/);
+  assert.match(x.output, /^errors=[1-9]\d*$/m);
+  assert.match(x.output, /^checked=true$/m);
   const good = branched({ 'src/sum.js': 'exports.sum = 2;\n' });
   const y = run(good.r.dir, [good.base, good.head]);
   assert.strictEqual(y.status, 0, y.out);
   assert.doesNotMatch(y.out, /deleted-tests|::error/);
+  assert.strictEqual(y.output, 'findings=0\nerrors=0\nchecked=true\n');
 });
 
 test('a shallow checkout of a pull request is analyzed, with a warning', () => {
@@ -80,6 +85,7 @@ test('without a previous commit in the checkout, a push passes and says that not
   const x = run(shallow(r));
   assert.strictEqual(x.status, 0, x.out);
   assert.match(x.out, /::warning::.*nothing to compare/);
+  assert.strictEqual(x.output, '');
 });
 
 test('a pull request whose commits cannot be found fails instead of passing for clean', () => {

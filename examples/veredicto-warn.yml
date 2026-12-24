@@ -30,8 +30,10 @@ jobs:
         env:
           # Your licence key, stored as a repository secret. Veredicto is paid
           # software: without a valid key the step fails with an explanation
-          # rather than running. The key is verified offline and never sent
-          # anywhere. Buy or renew one at https://fervon.dev/veredicto/
+          # rather than running. The exception is a pull request from a fork or
+          # from Dependabot, which GitHub does not give the key: it passes with a
+          # warning that it was not checked. The key is verified offline and never
+          # sent anywhere. Buy or renew one at https://fervon.dev/veredicto/
           VEREDICTO_LICENSE: ${{ secrets.VEREDICTO_LICENSE }}
           # Required for the sticky PR comment. Without it the reporter logs
           # "no GITHUB_TOKEN; skipping PR comment" and you only get annotations.

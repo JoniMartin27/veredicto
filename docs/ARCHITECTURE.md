@@ -65,7 +65,7 @@ The rest of this page follows the CI path, which is the longest one.
    │ 5. report              │  ::error / ::warning annotations
    │                        │  $GITHUB_STEP_SUMMARY job summary
    │                        │  src/report/pr-comment.js  sticky comment
-   │                        │  $GITHUB_OUTPUT  findings / errors
+   │                        │  $GITHUB_OUTPUT  findings / errors / checked
    └───────────┬────────────┘
                ▼
         exit 0, or 1 in block mode with a hard signal
@@ -165,7 +165,7 @@ Four independent surfaces, deliberately decoupled — losing one never breaks th
 | Annotations | `::error` / `::warning` workflow commands | Inline on the diff. Needs `checks: write`. |
 | Job summary | `$GITHUB_STEP_SUMMARY` | Markdown table, survives the PR. Write failures are ignored. |
 | Sticky PR comment | `src/report/pr-comment.js` | One comment, updated in place. |
-| Outputs | `$GITHUB_OUTPUT` | `findings`, `errors` for downstream steps. |
+| Outputs | `$GITHUB_OUTPUT` | `findings`, `errors`, `checked` for downstream steps. |
 
 The comment reporter is strictly **best-effort**: it only acts inside a PR context with a
 token, and any failure — missing env, network error, non-2xx — is swallowed and logged. It
