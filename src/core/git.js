@@ -54,7 +54,8 @@ const line = (args, opts) => {
 
 /** The repository root that contains `dir`, found without launching a process. */
 function findRoot(dir) {
-  let d = path.resolve(dir);
+  // One repository, one spelling: agents send both `C:\x` and `c:\x`.
+  let d = path.resolve(dir).replace(/^[a-z](?=:)/, (c) => c.toUpperCase());
   for (;;) {
     if (fs.existsSync(path.join(d, '.git'))) return d;
     const up = path.dirname(d);

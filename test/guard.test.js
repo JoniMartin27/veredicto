@@ -297,6 +297,25 @@ test('naming a folder does not answer for what another session did in it', () =>
   }
 });
 
+test('a command that works somewhere else is not on record for this repository', () => {
+  for (const cmd of ['cd $TMP && rm test/sum.test.js', 'D=x; cd "$D"; rm test/sum.test.js', 'cd .. && rm test/sum.test.js', 'rm $D/sum.test.js test/$F']) {
+    const r = fresh();
+    const [mine, other] = [agent(r), agent(r)];
+    mine.shell(cmd);
+    other.edit('test/sum.test.js', '// tidy\n');
+    assert.strictEqual(mine.stop(), null, cmd);
+  }
+});
+
+test('one repository written in two ways is one', { skip: process.platform !== 'win32' }, () => {
+  const r = fresh();
+  const a = agent(r);
+  const cwd = r.dir[0].toLowerCase() + r.dir.slice(1);
+  a.send('PreToolUse', { cwd, tool_name: 'Bash', tool_input: { command: 'ls' } });
+  a.edit('test/sum.test.js', '');
+  assert.strictEqual(a.stop().reason.match(/deleted-tests/g).length, 1);
+});
+
 test('a count that moves every turn does not start the turns again', () => {
   const r = fresh();
   const many = (n) => Array.from({ length: n }, (_, i) => "it('t" + i + "', () => { expect(f(" + i + ')).toBe(1); });').join('\n') + '\n';
