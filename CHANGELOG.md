@@ -25,6 +25,9 @@ covered, the ones created later included.
 
 ### Changed
 
+- In `warn` mode, a pull request from a fork or from Dependabot no longer fails for lack of a
+  licence key, which GitHub withholds from them. It is not analysed, and a warning says so.
+  `block` mode still fails.
 - Pull requests are compared with the point where the branch started. Tests that reached the
   base branch afterwards are no longer reported as deleted by the PR.
 - One definition of "test file" for all rules. `.test.mjs` and `test/` folders count

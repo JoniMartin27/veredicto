@@ -21,7 +21,9 @@ Decisions worth knowing before changing something:
 
 - **Hooks run a copy** in `~/.veredicto/app`, never the checkout.
 - **Hooks fail open, out loud.** An internal error lets the commit through and says that
-  nothing was checked. CI fails closed on a missing licence.
+  nothing was checked. CI fails closed on a missing licence. The one exception is `warn`
+  mode on a pull request from a fork or from Dependabot, where GitHub withholds the key: it
+  analyses nothing, warns and passes.
 - **Hooks never take git locks** (`GIT_OPTIONAL_LOCKS=0`, and a copied index for snapshots),
   because they run next to other git commands.
 - **The agent hook compares with the start of the session**, not with `HEAD`: committing a

@@ -74,7 +74,9 @@ Three lines people forget, and what happens without them:
 - **`env: VEREDICTO_LICENSE`** — without it the step fails immediately and tells you why.
   It does not fall back to analysing anything, on purpose: a run that finds nothing
   because it never ran is indistinguishable from a clean PR, and that is the one failure
-  mode a paid check must not have.
+  mode a paid check must not have. Pull requests from forks and from Dependabot do not get
+  the key from GitHub: in `warn` mode they pass with a warning that they were
+  [not checked](CONFIGURATION.md#pull-requests-without-the-key).
 - **`env: GITHUB_TOKEN`** — without it everything still runs, but the sticky PR comment is
   skipped and you only get inline annotations. The log says
   `Veredicto reporter: no GITHUB_TOKEN; skipping PR comment.`

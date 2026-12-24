@@ -28,9 +28,9 @@ never produce.
       VEREDICTO_LICENSE: ${{ secrets.VEREDICTO_LICENSE }}
   ```
 
-  Note that secrets are **not** available to workflows triggered by `pull_request` from a
-  forked repository. That is a GitHub rule, not a Veredicto one. Use `pull_request_target`
-  with care, or accept that fork PRs are not checked.
+  If the message says instead that the pull request was **NOT checked**, it comes from a fork
+  or from Dependabot, and GitHub withheld the key. See
+  [Pull requests without the key](CONFIGURATION.md#pull-requests-without-the-key).
 
 - *licence expired* — renew at <https://fervon.dev/veredicto/> and replace the secret.
   Runs warn about this daily for the 14 days before expiry, so it should not surprise you.

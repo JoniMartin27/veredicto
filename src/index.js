@@ -13,20 +13,27 @@ const fs = require('node:fs');
 const { analyze } = require('./registry');
 const { split } = require('./core/exemptions');
 const { git, line, diff: gitDiff, mergeBase, assertLines } = require('./core/git');
-const { checkEntitlement, entitlementMessage, STORE_URL } = require('./entitlement');
+const { checkEntitlement, entitlementMessage, keyWithheld, withheldMessage, STORE_URL } = require('./entitlement');
 
 function input(name, def) {
   const v = process.env['INPUT_' + name.toUpperCase().replace(/-/g, '_')];
   return v === undefined || v === '' ? def : v;
 }
 
+/** The webhook payload of this run, or null. */
+function event() {
+  try {
+    return JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 /** The pull request's two ends, or null outside a pull-request event. */
 function pullRequest() {
   try {
-    const ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-    const base = ev.pull_request.base.sha;
-    const head = ev.pull_request.head.sha;
-    return base && head ? { base, head } : null;
+    const { base, head } = event().pull_request;
+    return base.sha && head.sha ? { base: base.sha, head: head.sha } : null;
   } catch {
     return null;
   }
@@ -81,9 +88,17 @@ function annotate(f) {
   console.log(`::${kind} file=${f.file},line=${f.line},title=Veredicto: ${f.rule}::${oneLine(f.message)}`);
 }
 
-function summary(findings, exempted = []) {
+function writeSummary(lines) {
   const path = process.env.GITHUB_STEP_SUMMARY;
   if (!path) return;
+  try {
+    fs.appendFileSync(path, lines.join('\n') + '\n');
+  } catch {
+    /* ignore */
+  }
+}
+
+function summary(findings, exempted = []) {
   const lines = ['# ⚖️ Veredicto', ''];
   if (!findings.length) {
     lines.push('✅ **No test-gaming signals detected** in this diff.');
@@ -98,20 +113,33 @@ function summary(findings, exempted = []) {
     lines.push('', `**${exempted.length} exempted:**`, '');
     for (const e of exempted) lines.push(`- \`${e.rule}\` in \`${e.file}\` — ${oneLine(e.reason || '_no reason given_')}`);
   }
-  try {
-    fs.appendFileSync(path, lines.join('\n') + '\n');
-  } catch {
-    /* ignore */
-  }
+  writeSummary(lines);
 }
 
 async function main() {
+  const mode = (input('mode', 'warn') || 'warn').toLowerCase();
+
   // The licence gate runs FIRST — before reading the diff, before analysing, and
   // before any output that could be mistaken for a clean result. An unlicensed
   // run must never look like "Veredicto ran and found nothing"; it fails the step
   // and says why. Verification is entirely offline (see src/entitlement.js).
   const ent = checkEntitlement();
   if (!ent.ok) {
+    // GitHub keeps the key from forks and Dependabot, and whoever sent the pull
+    // request cannot fix that. In warn mode it is said and the step passes. In
+    // block mode it still fails: a required gate must not go green unchecked.
+    const who = keyWithheld(process.env, event());
+    if (who) {
+      const msg = withheldMessage(who);
+      writeSummary(['# ⚖️ Veredicto', '', `⚠️ **Not checked:** ${msg}`]);
+      if (mode !== 'block') {
+        console.log(`::warning title=Veredicto did not run::Veredicto: ${msg}`);
+        return;
+      }
+      console.log(`::error title=Veredicto did not run::Veredicto: ${msg} In block mode, a pull request that was not checked does not pass.`);
+      process.exitCode = 1;
+      return;
+    }
     console.log(`::error::${entitlementMessage(ent.reason)}`);
     process.exitCode = 1;
     return;
@@ -123,7 +151,6 @@ async function main() {
     }
   }
 
-  const mode = (input('mode', 'warn') || 'warn').toLowerCase();
   const { diff, messages } = getChange();
   if (!diff.trim()) {
     console.log('Veredicto: empty diff, nothing to analyze.');

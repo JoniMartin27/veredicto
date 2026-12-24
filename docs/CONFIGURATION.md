@@ -47,6 +47,7 @@ Written to `$GITHUB_OUTPUT`, so later steps can branch on them.
 | `GITHUB_REPOSITORY` | **always** | `owner/repo`. Used for the comment API call **and** to check which repository the licence covers. On GitLab, set it to your `$CI_PROJECT_PATH`. |
 | `GITHUB_TOKEN` | for the PR comment | Authenticates the sticky comment. `GH_TOKEN` and the `github-token` input are accepted as aliases. Without any of them the reporter logs `no GITHUB_TOKEN; skipping PR comment` and everything else still works. |
 | `GITHUB_EVENT_PATH` | set by Actions | Source of the PR's `base.sha` / `head.sha` and the PR number. |
+| `GITHUB_EVENT_PATH`, `GITHUB_EVENT_NAME`, `GITHUB_ACTOR` | set by Actions | The two ends of the pull request, and whether it comes from a fork or from Dependabot. |
 | `GITHUB_STEP_SUMMARY` | set by Actions | Where the job summary is appended. |
 | `GITHUB_OUTPUT` | set by Actions | Where `findings` / `errors` are written. |
 | `GITLAB_CI`, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, `CI_COMMIT_BEFORE_SHA` | GitLab only | Select the GitLab diff source. See below. |
@@ -63,11 +64,34 @@ permissions:
 These are least-privilege: Veredicto never writes to your repository, never pushes, and
 never creates a check run of its own beyond the step's own annotations.
 
-**Fork pull requests.** For a `pull_request` event coming from a fork, GitHub issues a
-read-only `GITHUB_TOKEN` regardless of the `permissions:` block. Annotations and the job
-summary still work; the sticky comment cannot be posted and is skipped without failing the
-job. This is a platform rule, not a Veredicto limitation. Do **not** switch to
-`pull_request_target` to work around it — that runs the fork's code with a writable token.
+## Pull requests without the key
+
+By default, GitHub does not give your Actions secrets to `pull_request` runs that come from a
+**fork** or that **Dependabot** starts. Veredicto then has no licence key, and it does not
+analyse the pull request. What happens to the step depends on the mode:
+
+| Mode | Step | What you see |
+| --- | --- | --- |
+| `warn` | passes | A warning and the job summary say that the pull request was **not checked** |
+| `block` | fails | The same text, as an error: a required gate must not go green on something it did not check |
+
+The `findings` and `errors` outputs are not set in either case. This only covers a key that
+did not arrive: an expired, damaged or foreign key fails in both modes, from anyone.
+
+To have them checked:
+
+- **Dependabot** — add the same key as `VEREDICTO_LICENSE` in *Settings → Secrets and
+  variables → Dependabot*.
+- **Forks of a private repository** — an administrator can turn on sending secrets to fork
+  pull requests in *Settings → Actions → General*.
+- **Forks of a public repository** — open the same change from a branch of your repository.
+
+Even with a key, GitHub gives those runs a read-only `GITHUB_TOKEN` unless you change that
+too: annotations and the job summary work, and the sticky comment is skipped without failing
+the job.
+
+Do **not** switch to `pull_request_target` to work around it — that runs with a writable
+token and your secrets next to code you have not reviewed.
 
 ## Checkout requirements
 
