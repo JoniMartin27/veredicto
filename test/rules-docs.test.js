@@ -57,7 +57,7 @@ test('RULES.md does not reference unknown rules in headings', () => {
   }
 });
 
-test('RULES.md covers exactly the 11 expected rules', () => {
+test('RULES.md covers exactly the 20 expected rules', () => {
   const expected = [
     'deleted-tests',
     'gutted-tests',
@@ -70,6 +70,15 @@ test('RULES.md covers exactly the 11 expected rules', () => {
     'error-swallowing',
     'ci-weakening',
     'commented-asserts',
+    'unreachable-asserts',
+    'rewritten-expectations',
+    'hardcoded-answers',
+    'test-detection',
+    'rigged-comparisons',
+    'fake-implementations',
+    'runner-tampering',
+    'silenced-checks',
+    'guardrail-tampering',
   ].sort();
   assert.deepStrictEqual(actualRules(), expected);
   const md = read('docs/RULES.md');

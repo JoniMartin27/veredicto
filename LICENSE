@@ -27,7 +27,11 @@ WHAT REQUIRES A VALID LICENCE KEY
   - Running Veredicto against a repository, in CI or anywhere else, whether or
     not that repository is public and whether or not the run is automated.
 
-A key is issued per repository, or per owner. Keys are sold self-serve at
+A key is issued per repository, or per owner. Any valid key also covers the local
+guard (the hooks and commands of bin/veredicto.js) on the machines of its holder,
+in every repository they work on there. In CI, the key must match the repository.
+
+Keys are sold self-serve at
 https://fervon.dev/veredicto/ — there is no sales process to sit through.
 
 WHAT YOU MAY NOT DO

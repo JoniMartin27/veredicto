@@ -1,3 +1,11 @@
+# Scripts
+
+- `report.mjs` — the detectors over a batch of saved diffs. Described below.
+- `corpus-git.mjs` — the detectors over the commit history of local repositories, to measure
+  noise: `node scripts/corpus-git.mjs [--max 400] [--rule name] [--show 5] <repo>…`. It only
+  reads.
+- `sign-license.mjs` — mints licence keys.
+
 # `scripts/report.mjs` — test-gaming corpus report
 
 A standalone Node ESM script that runs the Veredicto detectors over a batch of

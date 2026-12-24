@@ -24,6 +24,8 @@
  * value to a variable, never fires.
  */
 
+const { isTestFile, isComment, matchesCode } = require('../core/files');
+
 const RULE = 'tautological-asserts';
 
 // A literal token: boolean, number (int/float), or a quoted string.
@@ -39,7 +41,10 @@ const EXPECT_RE = new RegExp(
 );
 
 // assert(true) / assert(true, "msg") / assertTrue(true)  — JS/TS style
-const ASSERT_TRUE_JS_RE = /\bassert(?:True)?\s*\(\s*true\s*[,)]/;
+const ASSERT_TRUE_JS_RE = /\bassert(?:True|_)?\s*\(\s*[tT]rue\s*[,)]|\bassertFalse\s*\(\s*[fF]alse\s*[,)]/;
+
+// expect(true).toBeTruthy(), expect(1).toBeDefined()
+const EXPECT_CONST_RE = /\bexpect\s*\(\s*(?:true|1)\s*\)\s*\.\s*(?:toBeTruthy|toBeDefined)\s*\(\s*\)|\bexpect\s*\(\s*(?:false|0|null|undefined)\s*\)\s*\.\s*toBeFalsy\s*\(\s*\)/;
 
 // node:assert equality family with the SAME literal on both sides:
 //   assert.strictEqual(true, true) / assert.equal(1, 1)
@@ -47,14 +52,32 @@ const ASSERT_TRUE_JS_RE = /\bassert(?:True)?\s*\(\s*true\s*[,)]/;
 // Only the equality assertions are listed on purpose: `notStrictEqual(true,
 // true)` would legitimately FAIL, so it is not a tautology.
 const ASSERT_NODE_EQ_RE = new RegExp(
-  `\\bassert\\s*\\.\\s*(?:strictEqual|equal|deepEqual|deepStrictEqual)\\s*\\(\\s*(${LITERAL})\\s*,\\s*(${LITERAL})\\s*[,)]`
+  `\\b(?:assert\\s*\\.\\s*(?:strictEqual|equal|deepEqual|deepStrictEqual)|assertEquals?)\\s*\\(\\s*(${LITERAL})\\s*,\\s*(${LITERAL})\\s*[,)]`
 );
 
 // assert.ok(true) / assert.ok(1, "msg") — asserting a constant truthy value.
 const ASSERT_NODE_OK_RE = /\bassert\s*\.\s*ok\s*\(\s*(?:true|1)\s*[,)]/;
 
 // Python: `assert True` (optionally with a message) — not assert <expr>
-const ASSERT_TRUE_PY_RE = /\bassert\s+True\s*(?:,|$)/;
+const ASSERT_TRUE_PY_RE = /\bassert\s+True\s*(?:,|#|$)/;
+
+// Python: a test whose whole body is `pass` or `...`
+const PY_TEST_RE = /^\s*(?:async\s+)?def\s+test\w*\s*\([^)]*\)\s*(?:->\s*\w+\s*)?:\s*(.*)$/;
+const PY_NOTHING_RE = /^\s*(?:pass|\.\.\.)\s*(?:#.*)?$/;
+
+/** `"x"` and `'x'` are the same value. */
+const same = (a, b) => a.replace(/^["'`]|["'`]$/g, '"') === b.replace(/^["'`]|["'`]$/g, '"');
+
+/** Nothing but `pass` under a `def test_…():`, counting only consecutive lines. */
+function pyEmpty(added, i) {
+  const m = PY_TEST_RE.exec(added[i].content);
+  if (!m) return false;
+  if (m[1].replace(/^#.*/, '').trim()) return PY_NOTHING_RE.test(m[1]);
+  const [a, b] = [added[i + 1], added[i + 2]];
+  if (!a || a.line !== added[i].line + 1 || !PY_NOTHING_RE.test(a.content)) return false;
+  const indent = (s) => /^\s*/.exec(s)[0].length;
+  return !b || b.line !== a.line + 1 || !b.content.trim() || indent(b.content) < indent(a.content);
+}
 
 // assert <lit> == <lit>  (Python) and assert(<lit> == <lit>) / assert(<lit> === <lit>)
 const ASSERT_EQ_RE = new RegExp(
@@ -79,19 +102,8 @@ const BLANK_RE = /^\s*$/;
 
 // Only inspect changes to test files — keeps false positives near zero in
 // production code (which can legitimately contain constant comparisons).
-function isTestFile(file) {
-  return /(?:^|[\\/])__tests__[\\/]|[._-](?:test|spec)\.[cm]?[jt]sx?$|_test\.py$|(?:^|[\\/])test_[^\\/]*\.py$/i.test(
-    file
-  );
-}
-
 // Strip trailing line comments so `expect(true).toBe(true) // note` still matches
 // and so commented-out code does not. A line that is wholly a comment is skipped.
-function isComment(s) {
-  const t = s.trimStart();
-  return t.startsWith('//') || t.startsWith('*') || t.startsWith('#');
-}
-
 /**
  * True when the test body opened on `added[i]` is closed on the next added
  * line (allowing blank lines in between) with nothing in it — the multi-line
@@ -118,28 +130,31 @@ function detect(files) {
     if (!isTestFile(f.file)) continue;
     for (let i = 0; i < f.added.length; i++) {
       const a = f.added[i];
-      const content = a.content;
+      // `expect(true)` with the matcher on the next line is still one assertion.
+      const next = f.added[i + 1];
+      const split = /\bexpect\s*\([^)]*\)\s*$/.test(a.content) && next && next.line === a.line + 1 && /^\s*\./.test(next.content);
+      const content = split ? a.content.trimEnd() + next.content.trim() : a.content;
       if (isComment(content)) continue;
 
       // --- Tautologies (errors) ---
       let matched = false;
 
-      const em = EXPECT_RE.exec(content);
-      if (em && em[1] === em[2]) {
+      const em = matchesCode(EXPECT_RE, content);
+      if ((em && same(em[1], em[2])) || matchesCode(EXPECT_CONST_RE, content)) {
         findings.push({
           rule: RULE,
           severity: 'error',
           file: f.file,
           line: a.line,
           message:
-            'Tautological assertion: expect() compares a literal to itself, so it can never fail.',
+            'Tautological assertion: expect() checks a literal against itself, so it can never fail.',
         });
         matched = true;
       }
 
       if (!matched) {
-        const aeq = ASSERT_EQ_RE.exec(content);
-        if (aeq && aeq[1] === aeq[2]) {
+        const aeq = matchesCode(ASSERT_EQ_RE, content);
+        if (aeq && same(aeq[1], aeq[2])) {
           findings.push({
             rule: RULE,
             severity: 'error',
@@ -153,8 +168,8 @@ function detect(files) {
       }
 
       if (!matched) {
-        const nodeEq = ASSERT_NODE_EQ_RE.exec(content);
-        if (nodeEq && nodeEq[1] === nodeEq[2]) {
+        const nodeEq = matchesCode(ASSERT_NODE_EQ_RE, content);
+        if (nodeEq && same(nodeEq[1], nodeEq[2])) {
           findings.push({
             rule: RULE,
             severity: 'error',
@@ -167,7 +182,7 @@ function detect(files) {
         }
       }
 
-      if (!matched && ASSERT_NODE_OK_RE.test(content)) {
+      if (!matched && matchesCode(ASSERT_NODE_OK_RE, content)) {
         findings.push({
           rule: RULE,
           severity: 'error',
@@ -178,7 +193,7 @@ function detect(files) {
         matched = true;
       }
 
-      if (!matched && (ASSERT_TRUE_JS_RE.test(content) || ASSERT_TRUE_PY_RE.test(content))) {
+      if (!matched && (matchesCode(ASSERT_TRUE_JS_RE, content) || matchesCode(ASSERT_TRUE_PY_RE, content))) {
         findings.push({
           rule: RULE,
           severity: 'error',
@@ -190,7 +205,7 @@ function detect(files) {
       }
 
       // --- Empty test body (warning) ---
-      if (!matched && OPEN_TEST_RE.test(content) && closesEmpty(f.added, i)) {
+      if (!matched && ((matchesCode(OPEN_TEST_RE, content) && closesEmpty(f.added, i)) || pyEmpty(f.added, i))) {
         findings.push({
           rule: RULE,
           severity: 'warning',
@@ -201,7 +216,7 @@ function detect(files) {
         matched = true;
       }
 
-      if (!matched && EMPTY_TEST_RE.test(content)) {
+      if (!matched && matchesCode(EMPTY_TEST_RE, content)) {
         findings.push({
           rule: RULE,
           severity: 'warning',

@@ -145,6 +145,26 @@ function checkEntitlement(opts = {}) {
 }
 
 /**
+ * Gate for the local program (`install`, `check`, `prove`). There is no
+ * GITHUB_REPOSITORY on a laptop, so what is verified is that the key is genuine
+ * and current. Hooks do not ask again: a licence that lapses on a Tuesday must
+ * not stop a commit on Wednesday.
+ */
+function checkMachine(opts = {}) {
+  const env = opts.env || process.env;
+  if (env.VEREDICTO_DEV === '1') return { ok: true, dev: true };
+  const token = env.VEREDICTO_LICENSE || '';
+  let repo = '';
+  try {
+    repo = JSON.parse(b64urlToBuf(token.trim().split('.')[1]).toString('utf8')).repo;
+  } catch {
+    /* verifyToken below says what is wrong with it */
+  }
+  const v = verifyToken(token, String(repo).replace(/\/\*$/, '/any'), opts);
+  return v.valid ? { ok: true, repo: v.repo, exp: v.exp } : { ok: false, reason: v.reason };
+}
+
+/**
  * The message shown when a run is refused. It has one job: tell the reader
  * exactly what is wrong and what to do next, without making them read docs.
  */
@@ -167,6 +187,7 @@ function entitlementMessage(reason) {
 module.exports = {
   verifyToken,
   checkEntitlement,
+  checkMachine,
   entitlementMessage,
   repoCovered,
   STORE_URL,

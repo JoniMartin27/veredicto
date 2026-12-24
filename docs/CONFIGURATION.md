@@ -1,7 +1,8 @@
 # Configuration reference
 
-Everything Veredicto reads and everything it writes. There is no config file: the surface
-is one input, two outputs, and a handful of environment variables.
+Everything the CI check reads and everything it writes. There is no config file: the surface
+is two inputs, two outputs, and a handful of environment variables. The hooks on your machine
+are described in [LOCAL-GUARD.md](LOCAL-GUARD.md).
 
 ## Inputs
 
@@ -42,7 +43,7 @@ Written to `$GITHUB_OUTPUT`, so later steps can branch on them.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `VEREDICTO_LICENSE` | **always** | Your licence key. Verified offline against an embedded Ed25519 public key — never transmitted. Without a valid key the run fails immediately and analyses nothing. |
+| `VEREDICTO_LICENSE` | **always** | Your licence key. In CI it must be for that repository or its owner; for the local guard any valid key works. Verified offline against an embedded Ed25519 public key — never transmitted. Without a valid key the run fails immediately and analyses nothing. |
 | `GITHUB_REPOSITORY` | **always** | `owner/repo`. Used for the comment API call **and** to check which repository the licence covers. On GitLab, set it to your `$CI_PROJECT_PATH`. |
 | `GITHUB_TOKEN` | for the PR comment | Authenticates the sticky comment. `GH_TOKEN` and the `github-token` input are accepted as aliases. Without any of them the reporter logs `no GITHUB_TOKEN; skipping PR comment` and everything else still works. |
 | `GITHUB_EVENT_PATH` | set by Actions | Source of the PR's `base.sha` / `head.sha` and the PR number. |
@@ -76,8 +77,8 @@ job. This is a platform rule, not a Veredicto limitation. Do **not** switch to
     fetch-depth: 0
 ```
 
-Veredicto diffs `base..head`. With the default shallow checkout the base commit is often
-absent from the local clone. It attempts a targeted `git fetch` of both SHAs, but a full
+Veredicto compares the branch with the point where it left the base. With the default shallow checkout the base commit is often
+absent from the local clone. It fetches whatever commit is missing, but a full
 history is the only reliable way. Without it, expect an empty or truncated analysis — and
 `Veredicto: empty diff, nothing to analyze.` in the log.
 
@@ -88,8 +89,9 @@ In order:
 1. **GitLab CI** (`GITLAB_CI` set, or `CI_PROJECT_ID` present) — base is
    `CI_MERGE_REQUEST_DIFF_BASE_SHA`, falling back to `CI_COMMIT_BEFORE_SHA`; head is the
    current `HEAD`. A zero-SHA (first push) is treated as absent.
-2. **GitHub pull request** — `base.sha..head.sha` read from the event payload, after
-   fetching both SHAs.
+2. **GitHub pull request** — from the merge base of `base.sha` and `head.sha` to `head.sha`,
+   both read from the event payload. Commits that reach the base branch later are not
+   attributed to the PR.
 3. **Fallback** — `HEAD~1..HEAD`, so a manual or push-triggered run still analyses
    something.
 
@@ -117,8 +119,9 @@ in [RULES.md → Suppressing a finding](RULES.md#suppressing-a-finding).
 it.skip('flaky on CI, tracked in #123', () => {});
 ```
 
-Suppressed findings are removed before annotations, the comment, the outputs, and the
-block decision — a suppressed hard signal cannot fail the check.
+Exempted findings do not count for the outputs or the block decision, and they are listed
+with their reason in the log and the comment. A `Veredicto-Allow` trailer in any commit of
+the PR works too.
 
 ## GitLab CI
 

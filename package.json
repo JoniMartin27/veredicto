@@ -1,7 +1,7 @@
 {
   "name": "veredicto",
-  "version": "0.4.0",
-  "description": "The CI check that catches when an AI agent games your tests — deterministic, offline, no API key. Commercial, source-available.",
+  "version": "0.5.0",
+  "description": "Did the tests pass, or were they made to? Catches AI agents gaming your tests: inside the agent, on commit and in CI. Deterministic, offline. Commercial, source-available.",
   "license": "SEE LICENSE IN LICENSE",
   "author": "Jonathan Martín (Fervon)",
   "homepage": "https://fervon.dev/veredicto/",
@@ -13,6 +13,10 @@
     "test-gaming",
     "ci",
     "github-action",
+    "git-hooks",
+    "claude-code",
+    "codex",
+    "mutation-testing",
     "gitlab-ci",
     "ai-agents",
     "test-integrity",
@@ -22,6 +26,9 @@
     "pull-request"
   ],
   "main": "src/index.js",
+  "bin": {
+    "veredicto": "bin/veredicto.js"
+  },
   "scripts": {
     "test": "node --test"
   },

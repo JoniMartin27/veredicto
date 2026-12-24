@@ -1,6 +1,7 @@
 # Getting started
 
-From nothing to a working check on your next pull request. About five minutes.
+From nothing to a working check on your next pull request. About five minutes. To guard every
+repository of your machine as well, continue with [the local guard](LOCAL-GUARD.md).
 
 ## 1. What problem this solves
 
@@ -56,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # required: the full history is needed to diff base..head
+          fetch-depth: 0 # required: the full history is needed to find where the branch started
 
       - uses: JoniMartin27/veredicto@v0
         with:
@@ -132,11 +133,11 @@ You can always go back. Nothing about Veredicto is stateful — it only ever rea
 ## 7. GitLab
 
 The same code runs on GitLab CI. In a merge-request pipeline it detects
-`CI_MERGE_REQUEST_DIFF_BASE_SHA` and diffs `base..HEAD` with no extra configuration. See
+`CI_MERGE_REQUEST_DIFF_BASE_SHA` and diffs from there with no extra configuration. See
 [Configuration → GitLab CI](CONFIGURATION.md#gitlab-ci).
 
 ## Next
 
-- [Rule catalog](RULES.md) — what each of the 11 detectors flags.
+- [Rule catalog](RULES.md) — what each of the 20 detectors flags.
 - [Limitations](LIMITATIONS.md) — what a green Veredicto check does **not** mean.
 - [Troubleshooting](TROUBLESHOOTING.md) — it ran but found nothing / posted nothing.

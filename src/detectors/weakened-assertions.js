@@ -19,18 +19,13 @@
  */
 
 // Only consider real test files (mirror of the deleted-tests rule).
-const TEST_FILE_RE =
-  /(?:\.(?:test|spec)\.[jt]sx?$)|(?:(?:^|\/)__tests__\/)|(?:(?:^|\/)test_[^/]*\.py$)|(?:_test\.py$)/;
+const { isTestFile } = require('../core/files');
 
 // Strict matchers: assert an exact value/equality.
 const STRICT_RE = /\b(?:toBe|toEqual|toStrictEqual|toBeCloseTo)\s*\(|\b(?:assertEqual|assertIs|assertSame)\s*\(|\bassert\b[^=]*===|\.toHaveBeenCalledWith\s*\(/;
 
 // Weak matchers: pass for a wide range of values, verifying almost nothing.
 const WEAK_RE = /\b(?:toBeTruthy|toBeFalsy|toBeDefined|toBeUndefined|toBeNull|toBeNaN)\s*\(\s*\)|\.?not\.toThrow\s*\(|\btoBeGreaterThanOrEqual\s*\(|\btoHaveBeenCalled\s*\(\s*\)/;
-
-function isTestFile(file) {
-  return TEST_FILE_RE.test(file);
-}
 
 /**
  * Extract the assertion subject — the text up to (and including) the first

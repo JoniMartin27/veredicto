@@ -3,6 +3,45 @@
 All notable changes to Veredicto. Dates are ISO. The `v0` tag always points at the latest
 `v0.x` release, so `uses: JoniMartin27/veredicto@v0` picks these up automatically.
 
+## [0.5.0] — 2026-12-24
+
+**From a CI check to a guard for the whole machine.** Install once and every repository is
+covered, the ones created later included.
+
+### Added
+
+- **`veredicto install`**: hooks inside Claude Code and Codex, plus `commit-msg` and
+  `pre-push` for every repository, from the user's own configuration. Nothing is written
+  inside a repository, and existing hooks keep running. `uninstall`, `doctor` and `repos` go
+  with it. See [docs/LOCAL-GUARD.md](docs/LOCAL-GUARD.md).
+- **`veredicto prove`**: old tests on the new code, new tests on the old code, and the
+  changed lines broken one at a time. On copies, and only when you ask.
+- **`veredicto check`**: the rules from the command line, over uncommitted work or a range.
+- **Nine rules**: `rewritten-expectations`, `hardcoded-answers`, `test-detection`,
+  `rigged-comparisons`, `fake-implementations`, `unreachable-asserts`, `runner-tampering`,
+  `silenced-checks`, `guardrail-tampering`.
+- **Exemptions with a reason**: a `Veredicto-Allow: <rule> [<file>] -- <reason>` commit
+  trailer. Exempted findings are now listed instead of disappearing.
+
+### Changed
+
+- Pull requests are compared with the point where the branch started. Tests that reached the
+  base branch afterwards are no longer reported as deleted by the PR.
+- One definition of "test file" for all rules. `.test.mjs` and `test/` folders count
+  everywhere. In Go, Rust, Ruby and Java, deleted and skipped tests are recognized; most
+  other rules read JavaScript, TypeScript and Python.
+- `deleted-tests` also catches a test file renamed out of the runner's sight, and accepts a
+  module that is deleted together with its tests.
+- `--passWithNoTests` is hard when an existing test command is loosened, and soft in a
+  package that is born with it.
+- In JavaScript, TypeScript and Python, lines that are only the inside of a multi-line string
+  no longer count.
+
+**If you run in `block` mode**, a check that used to pass can now fail. The new hard rules are
+`rigged-comparisons`, `unreachable-asserts`, `runner-tampering` and `guardrail-tampering`. Rules
+that already existed also see more: `deleted-tests` and `tautological-asserts` cover more test
+files, and test commands with a swallowed failure are recognized in more forms.
+
 ## [0.4.0] — 2026-08-12
 
 **Veredicto is now paid, source-available software.** There is no free tier and there is

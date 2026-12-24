@@ -81,7 +81,7 @@ function cell(s) {
  * @param {Array<{rule:string,severity:string,file:string,line:number,message:string}>} findings
  * @returns {string}
  */
-function buildBody(findings) {
+function buildBody(findings, exempted = []) {
   const list = Array.isArray(findings) ? findings : [];
   const lines = [MARKER, '## ⚖️ Veredicto', ''];
 
@@ -103,6 +103,12 @@ function buildBody(findings) {
         `| ${icon} ${sev} | \`${cell(f && f.rule)}\` | \`${cell(f && f.file)}\` | ${cell(f && f.line)} | ${cell(f && f.message)} |`,
       );
     }
+  }
+
+  if (exempted.length) {
+    lines.push('', `<details><summary>${exempted.length} exempted by the author</summary>`, '');
+    for (const e of exempted) lines.push(`- \`${cell(e.rule)}\` in \`${cell(e.file)}\` — ${cell(e.reason) || '_no reason given_'}`);
+    lines.push('', '</details>');
   }
 
   lines.push(
@@ -158,7 +164,7 @@ async function findStickyComment(ctx, token) {
  * @param {Array<{rule:string,severity:string,file:string,line:number,message:string}>} findings
  * @returns {Promise<boolean>}
  */
-async function postComment(findings) {
+async function postComment(findings, exempted = []) {
   try {
     if (typeof fetch !== 'function') {
       console.log('Veredicto reporter: global fetch unavailable; skipping PR comment.');
@@ -175,7 +181,7 @@ async function postComment(findings) {
       return false;
     }
 
-    const body = buildBody(findings);
+    const body = buildBody(findings, exempted);
     const existingId = await findStickyComment(ctx, token);
 
     if (existingId) {

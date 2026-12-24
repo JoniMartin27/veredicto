@@ -106,6 +106,6 @@ test('main is async so the PR comment is awaited before the run is failed', () =
   const { main } = require('../src/index');
   assert.strictEqual(main.constructor.name, 'AsyncFunction');
   const src = require('node:fs').readFileSync(require.resolve('../src/index'), 'utf8');
-  assert.match(src, /await reporter\.post\(findings\)/, 'the reporter call must be awaited');
+  assert.match(src, /await reporter\.post\(findings\b/, 'the reporter call must be awaited');
   assert.doesNotMatch(src, /process\.exit\(1\)/, 'use process.exitCode, not a hard exit');
 });

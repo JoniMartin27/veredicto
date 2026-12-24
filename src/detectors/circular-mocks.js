@@ -23,6 +23,8 @@
  * module under test without asserting on the mock never fires.
  */
 
+const { isComment } = require('../core/files');
+
 const RULE = 'circular-mocks';
 
 // Recognise a test file and recover the basename of the module under test.
@@ -76,11 +78,6 @@ function mockTargetFrom(content) {
   m = PY_PATCH_RE.exec(content);
   if (m) return m[1] || m[2];
   return null;
-}
-
-function isComment(s) {
-  const t = s.trimStart();
-  return t.startsWith('//') || t.startsWith('*') || t.startsWith('#');
 }
 
 function detect(files) {

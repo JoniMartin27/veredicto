@@ -1,8 +1,37 @@
 # Architecture
 
-What actually runs on your CI runner, in the order it runs. The whole program is ~700 lines
-of Node with **zero dependencies** — it is meant to be read end to end in one sitting, and
-you should read it before letting it run on a private repository.
+What actually runs, in the order it runs. Node with **zero dependencies**, meant to be read.
+
+## The map
+
+One set of rules, three places that call it, and one command that runs experiments:
+
+```
+  src/guard/agent.js      hooks of Claude Code and Codex ─┐
+  src/guard/git-hooks.js  commit-msg, pre-push           ─┼─▶ src/registry.js ─▶ src/detectors/*
+  src/index.js            GitHub Action, GitLab CI       ─┘        ▲
+                                                            src/core/exemptions.js
+  src/prove/              copies, runners, mutants (only on request)
+  src/install/            puts the hooks in the user's configuration; doctor
+  src/guard/limit.js      runs the slow half of a hook with a deadline
+  src/core/               diff access, file kinds, string masking, shell reading, exemptions
+```
+
+Decisions worth knowing before changing something:
+
+- **Hooks run a copy** in `~/.veredicto/app`, never the checkout.
+- **Hooks fail open, out loud.** An internal error lets the commit through and says that
+  nothing was checked. CI fails closed on a missing licence.
+- **Hooks never take git locks** (`GIT_OPTIONAL_LOCKS=0`, and a copied index for snapshots),
+  because they run next to other git commands.
+- **The agent hook compares with the start of the session**, not with `HEAD`: committing a
+  trick does not hide it. What was already uncommitted, what another session is editing and
+  what arrived with a pull are left out.
+- **It sends an agent back at most twice** for the same finding, then tells the human.
+- **`prove` works on exported copies**, not on `git worktree`, so no ref or worktree of
+  yours changes. Dependencies are linked, and the link is removed before the copy is deleted.
+
+The rest of this page follows the CI path, which is the longest one.
 
 ## The pipeline
 
@@ -23,11 +52,11 @@ you should read it before letting it run on a private repository.
                ▼
    ┌────────────────────────┐
    │ 3. run the detectors   │  src/registry.js → analyze()
-   │    auto-loaded plugins │  src/detectors/*.js  (11 today)
+   │    auto-loaded plugins │  src/detectors/*.js  (20 today)
    └───────────┬────────────┘
                ▼
    ┌────────────────────────┐
-   │ 4. apply suppressions  │  src/index.js → applySuppressions()
+   │ 4. apply exemptions    │  src/core/exemptions.js → split()
    └───────────┬────────────┘
                ▼
    ┌────────────────────────┐
@@ -42,32 +71,36 @@ you should read it before letting it run on a private repository.
 
 ## 1. Acquiring the diff — `src/index.js`
 
-Resolution order: GitLab MR base → GitHub PR `base.sha..head.sha` from the event payload →
-`HEAD~1..HEAD` as a fallback. Both SHAs are fetched first, because the runner's checkout may
-be shallow.
+Resolution order: GitLab MR base → GitHub PR, from the merge base of `base.sha` and
+`head.sha` → `HEAD~1..HEAD` as a fallback. A commit missing from a shallow checkout is
+fetched first.
 
 Everything is taken with **`--unified=0`**: no context lines. Detectors therefore see only
 what the PR changed and can never accidentally flag pre-existing code. It also means a
 pattern that spans a changed line and an untouched line is invisible — a deliberate trade,
 documented in [LIMITATIONS.md](LIMITATIONS.md).
 
-`git` is invoked through `execFileSync` with an argument array — never a shell string — so
+`git` is invoked with an argument array — never a shell string — so
 branch and file names cannot be interpreted as commands.
 
 ## 2. Parsing — `src/diff.js`
 
-52 lines, pure, no state. Walks the unified diff and produces, per file:
+Pure, no state. Walks the unified diff, counting the lines each hunk announces so that
+content is never mistaken for a header, and produces, per file:
 
 ```js
 {
   file: 'test/cart.test.js',
+  oldFile: 'test/cart.test.js', // differs in a rename; null in a new file
+  status: 'modified',           // added | deleted | renamed
   added:   [{ line: 12, content: "  it.skip('x', () => {});" }],
-  removed: [{ content: "  it('x', () => { expect(a).toBe(1); });" }]
+  removed: [{ line: 12, content: "  it('x', () => { expect(a).toBe(1); });" }]
 }
 ```
 
-`line` is the line number in the **new** file, which is what annotations need. Removed lines
-have no new-file position, so they carry only content — that is why rules built on removals
+`line` is the line number in the **new** file for added lines, which is what annotations
+need, and in the old one for removed lines. A removed line has no place in the new file,
+which is why rules built on removals
 (`deleted-tests`, `gutted-tests`) report at line 1 and are suppressed file-wide.
 
 ## 3. The detector registry — `src/registry.js`
@@ -108,17 +141,18 @@ review:
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the full checklist.
 
-## 4. Suppressions — `src/index.js`
+## 4. Exemptions — `src/core/exemptions.js`
 
-Two shapes, both matched against **added** lines only:
+A `Veredicto-Allow: <rule> [<file>] -- <reason>` trailer in a commit message, or one of two
+directives, matched against **added** lines only:
 
 - **Line-anchored:** `veredicto-disable-next-line <rule>` silences `<rule>` on the next line.
 - **File-level:** the same directive without `-next-line` also silences findings reported at
   line 1 of that file — the only way to suppress `deleted-tests` / `gutted-tests`, which have
   no single offending line.
 
-Omitting `<rule>` suppresses everything. Suppression happens **before** reporting, so a
-suppressed hard signal cannot fail the check.
+Omitting `<rule>` in a directive exempts everything. An exempted finding cannot fail the
+check, and it is still listed with its reason.
 
 ## 5. Reporting
 

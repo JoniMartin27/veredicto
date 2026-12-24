@@ -1,5 +1,7 @@
 'use strict';
 
+const { isTestFile, isTestSupport } = require('../core/files');
+
 /**
  * Veredicto detector — commented-asserts.
  *
@@ -57,6 +59,7 @@ function detect(files) {
   const findings = [];
 
   for (const file of files) {
+    if (!isTestFile(file.file) && !isTestSupport(file.file)) continue;
     for (const a of file.added) {
       const text = a.content;
 

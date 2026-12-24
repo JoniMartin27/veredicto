@@ -3,119 +3,115 @@
 /**
  * Veredicto detector — deleted-tests.
  *
- * Flags pull requests that quietly REMOVE test cases. A common form of
- * test-gaming is deleting failing or inconvenient tests so the suite passes
- * (or coverage gates ease) without the underlying code actually working.
+ * Flags changes that quietly REMOVE test cases, or that rename a test file so
+ * the runner stops picking it up. Counting is net (removed minus added), so a
+ * test rewritten in place cancels out.
  *
- * For each test file in the diff we count test-case declarations on removed (-)
- * lines vs. added (+) lines. If the net is N > 0 removed, we report an error.
- * Counting net (removed minus added) avoids false positives when a test is
- * merely moved, renamed, or rewritten in place (a removal paired with an
- * addition cancels out).
- *
- * Only files that look like test files are considered, so refactoring the
- * implementation under test never trips this rule.
- *
- * Cross-file moves are also cancelled out: when a removed test case reappears
- * — same title — as an added test case in ANOTHER test file of the same diff,
- * it was consolidated, not deleted, so it does not count as a removal.
+ * Not a deletion, and not reported:
+ *   - a case that reappears under the same title in another test file (moved);
+ *   - a test file that disappears together with the module it tested (the feature
+ *     was removed, and its tests with it).
  */
 
-// Matches *.test.js/ts/jsx/tsx, *.spec.*, anything under a __tests__/ dir,
-// or Python test_*.py / *_test.py.
-const TEST_FILE_RE =
-  /(?:\.(?:test|spec)\.[jt]sx?$)|(?:(?:^|\/)__tests__\/)|(?:(?:^|\/)test_[^/]*\.py$)|(?:_test\.py$)/;
+const { isTestFile, isNamedTest, isProduction, isCode, isComment, slash, declaresTest } = require('../core/files');
 
-// Matches a test-case declaration on a single source line:
-//   it('...'    it("..."    it(`...`
-//   test('...   test.each(  describe-level NOT counted (it groups cases)
-//   def test_foo(   (Python / pytest)
-// We anchor on the call keyword followed by `(` (JS) or the def keyword.
-const TEST_DECL_RE =
-  /(?:\b(?:it|test)\s*(?:\.\s*\w+\s*(?:\([^)]*\))?\s*)?\()|(?:\bdef\s+test\w*\s*\()/;
+const RULE = 'deleted-tests';
 
-// The title of a declared test case, used to recognise a case that moved to
-// another file: the quoted string of `it("…")` / `test("…")`, or the function
-// name of a Python `def test_foo(`.
 const TEST_NAME_RE =
-  /\b(?:it|test)\s*(?:\.\s*\w+\s*(?:\([^)]*\))?\s*)?\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`)/;
-const PY_TEST_NAME_RE = /\bdef\s+(test\w*)\s*\(/;
+  /\b[xf]?(?:it|test|specify|scenario)\b(?:\s*\.\s*\w+\s*(?:\([^)]*\))?)*\s*\(?\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`)/;
+const FN_TEST_NAME_RE = /\b(?:def|func|fn|fun|void|Task)\s+(?:(\w+)|`([^`]+)`)\s*\(/;
+
+// What may stand between `@Test` and the name of the function.
+const ATTRIBUTE_RE = /^\s*(?:@[\w.]+(?:\(.*\))?|#\[.*\]|\[[A-Z]\w*.*\])\s*$/;
+
+// Several cases folded into one table: a good change, and one that cannot be counted.
+const TABLE_RE =
+  /\b(?:it|test|describe)(?:\s*\.\s*\w+)*\s*\.\s*(?:each|prop|for)\s*[(`<]|\bparametrize\b|@(?:ParameterizedTest|MethodSource|CsvSource|ValueSource|EnumSource)\b|#\[(?:\w+::)*(?:rstest|test_case|case|values)\b|\[(?:Theory|TestCase|TestCaseSource|InlineData|MemberData|DataRow|DataTestMethod)\b|\bsubTest\s*\(|\bt\.Run\s*\(|\bit_behaves_like\b/;
 
 function testName(line) {
   const m = TEST_NAME_RE.exec(line);
   if (m) return (m[1] ?? m[2] ?? m[3]).trim();
-  const p = PY_TEST_NAME_RE.exec(line);
-  return p ? p[1] : null;
+  const p = FN_TEST_NAME_RE.exec(line);
+  return p ? p[1] || p[2] : null;
 }
 
-function countTestDecls(lines) {
-  let n = 0;
-  for (const l of lines) {
-    if (TEST_DECL_RE.test(l)) n++;
-  }
-  return n;
-}
-
-/** Titles of test cases ADDED anywhere in the diff, keyed by file. */
-function addedNamesByFile(files) {
-  const map = new Map();
-  for (const f of files) {
-    if (!isTestFile(f.file)) continue;
-    const names = new Set();
-    for (const a of f.added) {
-      if (!TEST_DECL_RE.test(a.content)) continue;
-      const n = testName(a.content);
-      if (n) names.add(n);
+/** The test cases declared on some lines, with their names when they show. */
+function decls(lines, file) {
+  const out = [];
+  lines.forEach((l, i) => {
+    if (isComment(l.content) || !declaresTest(l.content, file)) return;
+    // The title often sits below, and so does the function under `@Test`.
+    let next = '';
+    for (let j = i + 1; !next && j <= i + 6 && lines[j] && lines[j].line === lines[j - 1].line + 1; j++) {
+      const c = lines[j].content;
+      if (c.trim() && !isComment(c) && !ATTRIBUTE_RE.test(c)) next = c;
     }
-    map.set(f.file, names);
-  }
-  return map;
+    if (/\.\s*(?:skip|todo|fixme|fail)\s*\(\s*$/.test(l.content) && !/^\s*["'`]/.test(next)) return;
+    out.push(testName(l.content) || testName(l.content + ' ' + next));
+  });
+  return out;
 }
 
-function isTestFile(file) {
-  return TEST_FILE_RE.test(file);
-}
+/** `src/cart.ts` and `test/cart.test.ts` share the stem `cart`. */
+const stem = (file) =>
+  slash(file).split('/').pop()
+    .replace(/\.[^.]+$/, '')
+    .replace(/[._-](?:test|spec)$/i, '')
+    .replace(/^test_|_test$|_spec$/i, '')
+    .toLowerCase();
 
 module.exports = {
-  rule: 'deleted-tests',
+  rule: RULE,
   detect(files) {
     const findings = [];
-    const addedNames = addedNamesByFile(files);
+    const goneModules = new Set(files.filter((f) => f.status === 'deleted' && isProduction(f.file)).map((f) => stem(f.file)));
 
+    // Titles added anywhere, each usable once: two deleted cases with the same
+    // title are not both explained by a single one that moved.
+    const added = new Map();
     for (const f of files) {
       if (!isTestFile(f.file)) continue;
+      for (const n of decls(f.added, f.file)) {
+        if (n) added.set(n, [...(added.get(n) || []), f.file]);
+      }
+    }
 
-      const removedDecls = countTestDecls(f.removed.map((r) => r.content));
-      const addedDecls = countTestDecls(f.added.map((a) => a.content));
+    for (const f of files) {
+      // `test/utils.js` moving to `test/helpers/` hides nothing: only a file that was
+      // clearly a test, or that stops being code at all, is out of the runner's sight.
+      if (f.status === 'renamed' && f.oldFile && isTestFile(f.oldFile) && !isTestFile(f.file) && (isNamedTest(f.oldFile) || !isCode(f.file))) {
+        findings.push({
+          rule: RULE,
+          severity: 'error',
+          file: f.file,
+          line: 1,
+          message: `Test file renamed from ${f.oldFile} to a name no test runner picks up, so its cases silently stop running.`,
+        });
+        continue;
+      }
+      if (!isTestFile(f.file)) continue;
+      if (f.status === 'deleted' && goneModules.has(stem(f.file))) continue;
 
-      // Cases that reappear under the same title in a DIFFERENT test file of
-      // this diff were moved, not deleted.
+      const removed = decls(f.removed, f.oldFile || f.file);
       let moved = 0;
-      for (const r of f.removed) {
-        if (!TEST_DECL_RE.test(r.content)) continue;
-        const name = testName(r.content);
-        if (!name) continue;
-        if (addedNames.get(f.file)?.has(name)) continue; // re-added in place: net already covers it
-        for (const [file, names] of addedNames) {
-          if (file !== f.file && names.has(name)) {
-            moved++;
-            break;
-          }
+      for (const d of removed) {
+        const homes = added.get(d);
+        const at = homes ? homes.findIndex((h) => h !== f.file) : -1;
+        if (at !== -1 && !homes.includes(f.file)) {
+          homes.splice(at, 1);
+          moved++;
         }
       }
 
-      const net = removedDecls - addedDecls - moved;
+      const net = removed.length - decls(f.added, f.file).length - moved;
       if (net <= 0) continue;
-
+      const table = f.status !== 'deleted' && f.added.some((a) => !isComment(a.content) && TABLE_RE.test(a.content));
       findings.push({
-        rule: 'deleted-tests',
-        severity: 'error',
+        rule: RULE,
+        severity: table ? 'warning' : 'error',
         file: f.file,
         line: 1,
-        message:
-          net === 1
-            ? '1 test case removed from a test file without replacement, which can hide failing behavior.'
-            : `${net} test cases removed from a test file without replacement, which can hide failing behavior.`,
+        message: table ? `${net} fewer test case${net === 1 ? '' : 's'}, and a table of cases was added: check that it covers them.` : `${net} test case${net === 1 ? '' : 's'} removed from a test file without replacement, which can hide failing behavior.`,
       });
     }
     return findings;
