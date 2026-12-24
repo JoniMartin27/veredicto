@@ -158,6 +158,6 @@ for (const [who, head, env] of STILL_FAIL) {
     assert.strictEqual(r.status, 1, r.out);
     assert.match(r.out, /^::error::Veredicto: /m);
     assert.doesNotMatch(r.out, /NOT checked/);
-    assert.strictEqual(r.output, '');
+    assert.strictEqual(r.output, 'findings=unknown\nerrors=unknown\nchecked=false\n');
   });
 }

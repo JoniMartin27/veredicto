@@ -136,14 +136,14 @@ async function main() {
   // and says why. Verification is entirely offline (see src/entitlement.js).
   const ent = checkEntitlement();
   if (!ent.ok) {
+    // Not left unset: in a workflow expression, an unset output equals '0'.
+    setOutputs({ findings: 'unknown', errors: 'unknown', checked: false });
     // GitHub keeps the key from forks and Dependabot, and whoever sent the pull
     // request cannot fix that. In warn mode it is said and the step passes. In
     // block mode it still fails: a required gate must not go green unchecked.
     const who = keyWithheld(process.env, event());
     if (who) {
       const msg = withheldMessage(who);
-      // Not left unset: in a workflow expression, an unset output equals '0'.
-      setOutputs({ findings: 'unknown', errors: 'unknown', checked: false });
       writeSummary(['# ⚖️ Veredicto', '', `⚠️ **Not checked:** ${msg}`]);
       if (mode !== 'block') {
         console.log(`::warning title=Veredicto did not run::Veredicto: ${msg}`);

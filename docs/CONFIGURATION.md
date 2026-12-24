@@ -30,7 +30,8 @@ Written to `$GITHUB_OUTPUT`, so later steps can branch on them.
 | `checked` | `true` \| `false` | `true` when a diff was analysed. `false` when it was not for [lack of a key](#pull-requests-without-the-key). |
 
 When `checked` is `false`, `findings` and `errors` are `unknown`, so that comparing them with
-`'0'` does not take an unchecked pull request for a clean one. An empty diff sets none of the three.
+`'0'` does not take an unchecked pull request for a clean one. An empty diff sets none of the three:
+`checked == 'true'` is the safe condition for a later step.
 
 ```yaml
 - uses: JoniMartin27/veredicto@v0
