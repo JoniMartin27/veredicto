@@ -28,9 +28,9 @@ never produce.
       VEREDICTO_LICENSE: ${{ secrets.VEREDICTO_LICENSE }}
   ```
 
-  Note that secrets are **not** available to workflows triggered by `pull_request` from a
-  forked repository. That is a GitHub rule, not a Veredicto one. Use `pull_request_target`
-  with care, or accept that fork PRs are not checked.
+  If the message says instead that the pull request was **NOT checked**, it comes from a fork
+  or from Dependabot, and GitHub withheld the key. See
+  [Pull requests without the key](CONFIGURATION.md#pull-requests-without-the-key).
 
 - *licence expired* — renew at <https://fervon.dev/veredicto/> and replace the secret.
   Runs warn about this daily for the 14 days before expiry, so it should not surprise you.
@@ -85,9 +85,10 @@ reporter reads the token from the environment.
 
 **If the token is there and the comment still does not appear:** check whether the PR comes
 from a **fork**. GitHub gives fork `pull_request` runs a read-only token no matter what
-`permissions:` says, so the comment cannot be posted. Annotations and the job summary still
-work. Do not switch to `pull_request_target` to fix this — that runs untrusted code with a
-writable token.
+`permissions:` says, unless a private repository
+[turns on write tokens](CONFIGURATION.md#pull-requests-without-the-key), so the comment cannot
+be posted. Annotations and the job summary still work. Do not switch to `pull_request_target`
+to fix this — that runs untrusted code with a writable token.
 
 Also confirm the workflow has:
 

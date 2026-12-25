@@ -163,8 +163,10 @@ summary:
 > | ⚠️ warning | `skipped-tests` | `test/percentile-v2.test.js` | 8 | Test silenced via .skip, which hides failures instead of fixing them. |
 
 Without `VEREDICTO_LICENSE` the step fails with an explanation instead of running. That is
-deliberate: an unlicensed run must never look like a clean result. GitLab works too:
-[`examples/gitlab-ci.yml`](examples/gitlab-ci.yml).
+deliberate: an unlicensed run must never look like a clean result. GitHub does not give the
+key to pull requests from forks or from Dependabot; those are
+[not checked, and the run says so](docs/CONFIGURATION.md#pull-requests-without-the-key).
+GitLab works too: [`examples/gitlab-ci.yml`](examples/gitlab-ci.yml).
 
 ## What it does not do
 

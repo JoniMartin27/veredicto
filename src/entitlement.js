@@ -27,6 +27,10 @@
  * The failure is never silent and never degrades into "analyse anyway" — a check
  * that quietly does nothing is worse than one that is honestly absent.
  *
+ * GitHub itself withholds the key from pull requests sent from a fork or by
+ * Dependabot. Nothing is analysed there either, but in `warn` mode the step says
+ * so in a warning instead of failing: see `keyWithheld`.
+ *
  * `VEREDICTO_DEV=1` bypasses the gate for this repository's OWN test suite and
  * local development. It is deliberately not documented as a customer-facing
  * escape hatch, and it cannot be set from a workflow you do not control.
@@ -145,6 +149,39 @@ function checkEntitlement(opts = {}) {
 }
 
 /**
+ * Is the key missing because GitHub does not hand secrets to this pull request?
+ *
+ * Only an ABSENT key counts. One that arrived and is expired, forged or issued for
+ * another repository is the owner's to fix, whoever sent the pull request.
+ * `pull_request_target` does receive secrets, so it is not excused.
+ *
+ * @param {NodeJS.ProcessEnv} env
+ * @param {any} event  the webhook payload at GITHUB_EVENT_PATH
+ * @returns {'fork' | 'dependabot' | null}
+ */
+function keyWithheld(env, event) {
+  if ([env.VEREDICTO_LICENSE, env.INPUT_LICENSE].some((k) => k && k.trim())) return null;
+  if (env.GITHUB_EVENT_NAME !== 'pull_request') return null;
+  const { base, head } = (event && event.pull_request) || {};
+  const ours = base && base.repo && base.repo.full_name;
+  if (ours && head) {
+    // The head repository is null once the fork has been deleted.
+    if (head.repo === null) return 'fork';
+    if (head.repo && head.repo.full_name && head.repo.full_name !== ours) return 'fork';
+  }
+  // The actor, not the author: when a person pushes to a Dependabot branch, that
+  // run gets the secrets.
+  return env.GITHUB_ACTOR === 'dependabot[bot]' ? 'dependabot' : null;
+}
+
+/** What to say about a pull request that could not be checked. One line. */
+function withheldMessage(who) {
+  return who === 'fork'
+    ? 'this pull request was NOT checked. It comes from a fork, and by default GitHub does not give secrets to those, so there is no licence key. To have it checked, open the same change from a branch of this repository.'
+    : 'this pull request was NOT checked. GitHub gives Dependabot its own secrets, not the ones of Actions, so there is no licence key. Add VEREDICTO_LICENSE in Settings > Secrets and variables > Dependabot.';
+}
+
+/**
  * Gate for the local program (`install`, `check`, `prove`). There is no
  * GITHUB_REPOSITORY on a laptop, so what is verified is that the key is genuine
  * and current. Hooks do not ask again: a licence that lapses on a Tuesday must
@@ -188,6 +225,8 @@ module.exports = {
   verifyToken,
   checkEntitlement,
   checkMachine,
+  keyWithheld,
+  withheldMessage,
   entitlementMessage,
   repoCovered,
   STORE_URL,
